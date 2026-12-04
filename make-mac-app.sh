@@ -2,6 +2,7 @@
 # Baut „Kinder Kalender.app“ (Apple Silicon + Intel) in dist/ – zum Weitergeben per AirDrop, USB-Stick oder Cloud.
 set -e
 cd "$(dirname "$0")"
+VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 cargo build --release --target aarch64-apple-darwin
 TARGETS="target/aarch64-apple-darwin/release/kinder_kalender"
 if rustup target list --installed | grep -q x86_64-apple-darwin; then
@@ -21,8 +22,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>de.kinderkalender.app</string>
   <key>CFBundleExecutable</key><string>Kinder Kalender</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
@@ -43,5 +44,13 @@ if [ -f icon.png ]; then
   iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 fi
 codesign --force --deep -s - "$APP"
-cd dist && rm -f "Kinder Kalender.zip" && ditto -c -k --keepParent "Kinder Kalender.app" "Kinder Kalender.zip"
-echo "Fertig: dist/Kinder Kalender.app und dist/Kinder Kalender.zip"
+cd dist
+rm -f "Kinder Kalender.zip" Kinder-Kalender-*.dmg
+ditto -c -k --keepParent "Kinder Kalender.app" "Kinder Kalender.zip"
+# DMG zum Installieren: App + Verknüpfung zum Programme-Ordner
+STAGE="$(mktemp -d)/Kinder Kalender"
+mkdir -p "$STAGE"
+cp -R "Kinder Kalender.app" "$STAGE/"
+ln -s /Applications "$STAGE/Programme"
+hdiutil create -quiet -volname "Kinder Kalender" -srcfolder "$STAGE" -ov -format UDZO "Kinder-Kalender-$VERSION.dmg"
+echo "Fertig: dist/Kinder Kalender.app, dist/Kinder Kalender.zip und dist/Kinder-Kalender-$VERSION.dmg"
