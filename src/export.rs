@@ -83,6 +83,34 @@ pub fn ical(plan: &Plan, days: &[DayInfo], only: Option<P>) -> String {
         }
         s.push_str("END:VEVENT\r\n");
     }
+    // Tagesbesuche ohne Übernachtung als eigene Termine
+    for di in days {
+        let Some(v) = di.visit else { continue };
+        if only.is_some_and(|o| o != v.who) {
+            continue;
+        }
+        let title = format!("{} (tagsüber)", plan.ical_title.replace("{name}", plan.name(v.who)));
+        let d = di.date.format("%Y%m%d");
+        s.push_str("BEGIN:VEVENT\r\n");
+        fold(&format!("UID:kk-besuch-{d}-{}@kinderkalender", v.who.idx()), &mut s);
+        s.push_str(&format!("DTSTAMP:{stamp}\r\n"));
+        if plan.ical_all_day {
+            s.push_str(&format!("DTSTART;VALUE=DATE:{d}\r\n"));
+            s.push_str(&format!("DTEND;VALUE=DATE:{}\r\n", (di.date + Duration::days(1)).format("%Y%m%d")));
+        } else {
+            s.push_str(&format!("DTSTART;TZID=Europe/Berlin:{d}T{:02}{:02}00\r\n", v.from.0, v.from.1));
+            s.push_str(&format!("DTEND;TZID=Europe/Berlin:{d}T{:02}{:02}00\r\n", v.to.0, v.to.1));
+        }
+        fold(&format!("SUMMARY:{}", esc(&title)), &mut s);
+        fold(
+            &format!(
+                "DESCRIPTION:{}",
+                esc(&format!("Ganzer Tag bei {} ({}), ohne Übernachtung – die Nacht bleibt bei {}.", plan.name(v.who), v.time_text(), plan.name(di.who)))
+            ),
+            &mut s,
+        );
+        s.push_str("TRANSP:TRANSPARENT\r\nEND:VEVENT\r\n");
+    }
     s.push_str("END:VCALENDAR\r\n");
     s
 }
@@ -269,7 +297,9 @@ pub fn month_name(m0: usize) -> &'static str {
 pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
     let from = model::d(year, 1, 1);
     let to = model::d(year, 12, 31);
-    let days = plan.compute(from, to);
+    let to_ext = if plan.include_next_january { model::d(year + 1, 1, 31) } else { to };
+    let all = plan.compute(from, to_ext);
+    let days: Vec<DayInfo> = all.iter().filter(|d| d.date.year() == year).cloned().collect();
     let st = model::stats(&days);
     let ca = plan.parents[0].color;
     let cb = plan.parents[1].color;
@@ -285,7 +315,14 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
         9.5,
         false,
         MUTED,
-        &format!("{} · Übergabe standardmäßig um {} Uhr", plan.bundesland.name(), plan.handover()),
+        &format!(
+            "{} · Übergabe standardmäßig um {} Uhr · {} Übergaben im Jahr{} · erstellt am {}",
+            plan.bundesland.name(),
+            plan.handover(),
+            st.handovers,
+            if plan.include_next_january { format!(" · mit Januar {} zur Vorausplanung", year + 1) } else { String::new() },
+            chrono::Local::now().format("%d.%m.%Y")
+        ),
     );
     // Legende rechts
     let mut lx = W - 32.0;
@@ -300,32 +337,35 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
 
     let gx = 32.0;
     let gy = 82.0;
-    let cols = 4;
-    let gap = 12.0;
+    // 12 Monate (4 Spalten) oder 13 mit Januar des Folgejahres (5 Spalten)
+    let mut months: Vec<(i32, usize)> = (0..12).map(|m| (year, m)).collect();
+    if plan.include_next_january {
+        months.push((year + 1, 0));
+    }
+    let cols = if months.len() > 12 { 5 } else { 4 };
+    let gap = if cols == 5 { 9.0 } else { 12.0 };
     let mw = (W - 64.0 - gap * (cols as f32 - 1.0)) / cols as f32;
     let mh = 150.0;
-    for m in 0..12 {
-        let x = gx + (m % cols) as f32 * (mw + gap);
-        let y = gy + (m / cols) as f32 * (mh + 8.0);
+    for (slot, &(my, m)) in months.iter().enumerate() {
+        let x = gx + (slot % cols) as f32 * (mw + gap);
+        let y = gy + (slot / cols) as f32 * (mh + 8.0);
         p1.rect(x, y, mw, mh - 4.0, 8.0, WHITE);
-        p1.text(x + 10.0, y + 16.0, 10.5, true, INK, MONTHS[m]);
-        let ms = &st.months[m];
-        p1.text_r(
-            x + mw - 10.0,
-            y + 16.0,
-            7.5,
-            false,
-            MUTED,
-            &format!("{} {} · {} {}", plan.name(P::A), ms[0], plan.name(P::B), ms[1]),
-        );
+        let title = if my == year { MONTHS[m].to_string() } else { format!("{} {}", MONTHS[m], my) };
+        p1.text(x + 10.0, y + 16.0, 10.5, true, INK, &title);
+        let mut ms = [0u32; 2];
+        for di in all.iter().filter(|d| d.date.year() == my && d.date.month0() as usize == m) {
+            ms[di.who.idx()] += 1;
+        }
+        let cnt = if cols == 5 { format!("{}:{}", ms[0], ms[1]) } else { format!("{} {} · {} {}", plan.name(P::A), ms[0], plan.name(P::B), ms[1]) };
+        p1.text_r(x + mw - 10.0, y + 16.0, 7.5, false, MUTED, &cnt);
         let cw = (mw - 20.0) / 7.0;
         let ch = 17.5;
         for (i, wd) in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].iter().enumerate() {
             p1.text_c(x + 10.0 + cw * (i as f32 + 0.5), y + 29.0, 6.5, false, MUTED, wd);
         }
-        let first = model::d(year, m as u32 + 1, 1);
+        let first = model::d(my, m as u32 + 1, 1);
         let off = first.weekday().num_days_from_monday() as usize;
-        for di in days.iter().filter(|di| di.date.month0() as usize == m) {
+        for di in all.iter().filter(|di| di.date.year() == my && di.date.month0() as usize == m) {
             let k = off + di.date.day0() as usize;
             let cx = x + 10.0 + cw * (k % 7) as f32;
             let cy = y + 34.0 + ch * (k / 7) as f32;
@@ -364,6 +404,11 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
                 p1.circle(ux, uy, 2.4, WHITE);
                 let _ = write!(p1.c, "{} RG 0.6 w {ux:.2} {:.2} m {ux:.2} {:.2} l S {ux:.2} {:.2} m {:.2} {:.2} l S\n", f(INK), H - uy, H - uy + 1.5, H - uy, ux + 1.2, H - uy);
             }
+            if let Some(v) = di.visit {
+                // Tagesbesuch: kleines Band oben in der Farbe des anderen Elternteils
+                p1.rect(cx + cw / 2.0 - 4.5, cy + 1.4, 9.0, 3.8, 1.9, WHITE);
+                p1.rect(cx + cw / 2.0 - 3.5, cy + 2.2, 7.0, 2.2, 1.1, col(v.who));
+            }
             if di.feiertag.is_some() {
                 p1.circle(cx + 4.5, cy + 4.5, 2.2, WHITE);
                 p1.circle(cx + 4.5, cy + 4.5, 1.5, [40, 180, 120]);
@@ -376,7 +421,7 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
     let ho_label = format!("Übergabetag (Wechsel um {} Uhr)", plan.handover());
     let la = format!("Kids bei {}", plan.name(P::A));
     let lb = format!("Kids bei {}", plan.name(P::B));
-    let legend: [(Rgb, &str, u8); 7] = [
+    let legend: [(Rgb, &str, u8); 8] = [
         (ca, la.as_str(), 0),
         (cb, lb.as_str(), 0),
         (ca, ho_label.as_str(), 3),
@@ -384,12 +429,18 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
         ([255, 190, 40], "Geburtstag", 1),
         ([40, 180, 120], "Feiertag", 1),
         (INK, "Fester Termin", 2),
+        (cb, "Tagsüber ohne Übernachtung", 5),
     ];
     for (c, t, kind) in legend {
         match kind {
             0 => p1.rect(fx, fy - 8.0, 14.0, 10.0, 2.5, c),
             1 => p1.circle(fx + 5.0, fy - 3.0, 3.0, c),
             3 => p1.split_rect(fx, fy - 8.0, 14.0, 10.0, 2.5, ca, cb),
+            5 => {
+                p1.rect(fx, fy - 8.0, 14.0, 10.0, 2.5, ca);
+                p1.rect(fx + 2.5, fy - 7.2, 9.0, 3.8, 1.9, WHITE);
+                p1.rect(fx + 3.5, fy - 6.4, 7.0, 2.2, 1.1, c);
+            }
             4 => {
                 p1.rect(fx - 0.8, fy - 8.8, 15.6, 11.6, 3.2, FERIEN);
                 p1.rect(fx + 0.6, fy - 7.4, 12.8, 8.8, 2.2, [200, 202, 214]);
@@ -397,16 +448,8 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
             _ => p1.rect(fx, fy - 3.5, 12.0, 1.6, 0.8, c),
         }
         p1.text(fx + 18.0, fy, 8.0, false, MUTED, t);
-        fx += text_width(t, 8.0, false) + 30.0;
+        fx += text_width(t, 8.0, false) + 26.0;
     }
-    p1.text_r(
-        W - 32.0,
-        fy,
-        8.0,
-        false,
-        MUTED,
-        &format!("{} Übergaben im Jahr · erstellt am {}", st.handovers, chrono::Local::now().format("%d.%m.%Y")),
-    );
 
     // Gemeinsame Bestätigung
     if let (Some(a), Some(b)) = (plan.approved_by(P::A), plan.approved_by(P::B)) {
@@ -433,6 +476,22 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
     let (cx0, cy0, cw0) = (32.0, 84.0, 380.0);
     p2.rect(cx0, cy0, cw0, 230.0, 10.0, WHITE);
     p2.text(cx0 + 16.0, cy0 + 26.0, 12.0, true, INK, "Verteilung");
+    if st.visits[0] + st.visits[1] > 0 {
+        p2.text(
+            cx0 + 16.0,
+            cy0 + 222.0,
+            8.0,
+            false,
+            MUTED,
+            &format!(
+                "Dazu Tagesbesuche ohne Übernachtung: {} {} · {} {} (nicht in den Prozenten)",
+                plan.name(P::A),
+                st.visits[0],
+                plan.name(P::B),
+                st.visits[1]
+            ),
+        );
+    }
     let rows: [(&str, [u32; 2]); 4] = [
         ("Gesamtjahr", st.total),
         ("Schulzeit", st.school),
@@ -546,6 +605,10 @@ pub fn pdf(plan: &Plan, year: i32) -> Vec<u8> {
             format!("{} ab {} bis {}", a.repeat.name(), a.start.format("%d.%m."), a.until.format("%d.%m.%Y"))
         };
         lines.push((col(a.parent), format!("{} ({}, {}): {}", a.title, plan.name(a.parent), what, when)));
+    }
+    for di in days.iter().filter(|d| d.visit.is_some()) {
+        let v = di.visit.unwrap();
+        lines.push((col(v.who), format!("Tagsüber bei {} am {} ({}, ohne Übernachtung)", plan.name(v.who), di.date.format("%d.%m."), v.time_text())));
     }
     for (d, (h, m)) in plan.handover_times.iter().filter(|(d, _)| d.year() == year) {
         if let Some(di) = days.iter().find(|x| x.date == *d) {

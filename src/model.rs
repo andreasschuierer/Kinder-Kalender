@@ -160,6 +160,20 @@ impl Appointment {
     }
 }
 
+/// Tagsüber bei einem Elternteil, die Nacht bleibt beim anderen.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct DayVisit {
+    pub who: P,
+    pub from: (u32, u32),
+    pub to: (u32, u32),
+}
+
+impl DayVisit {
+    pub fn time_text(&self) -> String {
+        format!("{:02}:{:02}–{:02}:{:02} Uhr", self.from.0, self.from.1, self.to.0, self.to.1)
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LogEntry {
     pub at: String,
@@ -186,6 +200,10 @@ pub struct Plan {
     pub handover_m: u32,
     /// Abweichende Übergabezeit an einzelnen Tagen (Stunde, Minute).
     pub handover_times: BTreeMap<NaiveDate, (u32, u32)>,
+    /// Ganze Tage beim anderen Elternteil ohne Übernachtung (Tagesbesuch).
+    pub day_visits: BTreeMap<NaiveDate, DayVisit>,
+    /// Januar des Folgejahres in Übersicht, PDF und Kalender-Export mitnehmen.
+    pub include_next_january: bool,
     pub holiday_rules: [HolidayRule; 6],
     /// Eigene / korrigierte Ferien pro Bundesland (sonst die eingebauten Werte).
     pub custom_ferien: BTreeMap<String, Vec<Period>>,
@@ -249,6 +267,12 @@ impl Default for Plan {
             handover_h: 18,
             handover_m: 0,
             handover_times: BTreeMap::new(),
+            // Beispiel: Ostersonntag tagsüber beim anderen Elternteil, ohne Übernachtung
+            day_visits: BTreeMap::from([(
+                holidays::easter_sunday(year),
+                DayVisit { who: P::B, from: (10, 0), to: (17, 0) },
+            )]),
+            include_next_january: true,
             holiday_rules: [
                 HolidayRule { mode: HolidayMode::Normal, first: P::A, alternate_yearly: true },
                 HolidayRule { mode: HolidayMode::Halves, first: P::A, alternate_yearly: true },
@@ -325,6 +349,8 @@ pub struct DayInfo {
     pub conflict: Option<String>,
     /// Übergabetag: bis zur Übergabezeit bei diesem Elternteil, danach bei `who`.
     pub handover_from: Option<P>,
+    /// Tagesbesuch beim anderen Elternteil (ohne Übernachtung).
+    pub visit: Option<DayVisit>,
 }
 
 impl Plan {
@@ -529,6 +555,7 @@ impl Plan {
                 appointments: apts,
                 conflict,
                 handover_from: None,
+                visit: self.day_visits.get(&date).copied().filter(|v| v.who != who),
             });
             date += Duration::days(1);
         }
@@ -583,6 +610,8 @@ pub struct Stats {
     pub months: [[u32; 2]; 12],
     pub handovers: u32,
     pub conflicts: u32,
+    /// Tagesbesuche ohne Übernachtung je Elternteil (zählen nicht zu den Nächten).
+    pub visits: [u32; 2],
 }
 
 impl Stats {
@@ -614,6 +643,9 @@ pub fn stats(days: &[DayInfo]) -> Stats {
         }
         if di.conflict.is_some() {
             s.conflicts += 1;
+        }
+        if let Some(v) = di.visit {
+            s.visits[v.who.idx()] += 1;
         }
         prev = Some(di.who);
     }
@@ -704,6 +736,9 @@ impl Plan {
         }
         if self.handover_times != old.handover_times {
             out.push("Übergabezeit an einzelnen Tagen geändert");
+        }
+        if self.day_visits != old.day_visits {
+            out.push("Tagesbesuche geändert");
         }
         if self.bundesland != old.bundesland {
             out.push("Bundesland geändert");
@@ -827,6 +862,14 @@ mod tests {
         assert_eq!(a.handover_at(d(2027, 1, 7)), "08:00");
         assert_eq!(a.handover_at(d(2027, 1, 8)), "18:00");
         assert_eq!(a.changed_sections(&old2), vec!["Übergabezeit an einzelnen Tagen geändert"]);
+        // Tagesbesuch: Nacht bleibt, Besuch wird gezählt
+        let day = d(2027, 2, 3);
+        let night = a.compute(day, day)[0].who;
+        a.day_visits.insert(day, DayVisit { who: night.other(), from: (9, 0), to: (17, 0) });
+        let di = &a.compute(day, day)[0];
+        assert_eq!(di.who, night);
+        assert!(di.visit.is_some());
+        assert_eq!(stats(&a.compute(day, day)).visits[night.other().idx()], 1);
         // ältere Dateien ohne Verlauf/Zustimmungen lassen sich laden
         let mut v: serde_json::Value = serde_json::to_value(&old).unwrap();
         v.as_object_mut().unwrap().remove("log");

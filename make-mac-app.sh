@@ -45,12 +45,14 @@ if [ -f icon.png ]; then
 fi
 codesign --force --deep -s - "$APP"
 cd dist
-rm -f "Kinder Kalender.zip" Kinder-Kalender-*.dmg
+rm -f "Kinder Kalender.zip" Kinder-Kalender-*.dmg Kinder-Kalender-macOS*
 ditto -c -k --keepParent "Kinder Kalender.app" "Kinder Kalender.zip"
 # DMG zum Installieren: App + Verknüpfung zum Programme-Ordner
 STAGE="$(mktemp -d)/Kinder Kalender"
 mkdir -p "$STAGE"
 cp -R "Kinder Kalender.app" "$STAGE/"
 ln -s /Applications "$STAGE/Programme"
-hdiutil create -quiet -volname "Kinder Kalender" -srcfolder "$STAGE" -ov -format UDZO "Kinder-Kalender-$VERSION.dmg"
-echo "Fertig: dist/Kinder Kalender.app, dist/Kinder Kalender.zip und dist/Kinder-Kalender-$VERSION.dmg"
+hdiutil create -quiet -volname "Kinder Kalender $VERSION" -srcfolder "$STAGE" -ov -format UDZO "Kinder-Kalender-macOS.dmg"
+# gleichbleibender Dateiname, damit der Download-Link auf GitHub immer zur neuesten Version führt
+cp "Kinder Kalender.zip" "Kinder-Kalender-macOS.zip"
+echo "Fertig ($VERSION): dist/Kinder Kalender.app, dist/Kinder-Kalender-macOS.zip und dist/Kinder-Kalender-macOS.dmg"

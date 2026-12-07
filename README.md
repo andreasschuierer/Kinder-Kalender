@@ -9,7 +9,7 @@
 Ein Desktop-Programm für getrennte Eltern: Wechselmodell, Schulferien, feste Termine und Geburtstage
 in einem Jahreskalender – mit prozentualer Aufteilung, PDF-Überblick und Export in den Apple-Kalender.
 
-[![Download für macOS](https://img.shields.io/badge/Download-macOS%20(.dmg)-6258e6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest/download/Kinder-Kalender-1.0.0.dmg)
+[![Download für macOS](https://img.shields.io/badge/Download-macOS%20(.dmg)-6258e6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest/download/Kinder-Kalender-macOS.dmg)
 
 [![Neueste Version](https://img.shields.io/github/v/release/andreasschuierer/Kinder-Kalender?label=Version&color=ec688a)](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest)
 ![Plattform](https://img.shields.io/badge/macOS-11%2B%20%C2%B7%20Apple%20Silicon%20%26%20Intel-4e7cf6)
@@ -26,7 +26,7 @@ in einem Jahreskalender – mit prozentualer Aufteilung, PDF-Überblick und Expo
 
 ## Schnellstart – ohne Programmierkenntnisse
 
-1. **[Kinder-Kalender-1.0.0.dmg herunterladen](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest/download/Kinder-Kalender-1.0.0.dmg)** (läuft auf Apple Silicon und Intel, ab macOS 11)
+1. **[Kinder-Kalender-macOS.dmg herunterladen](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest/download/Kinder-Kalender-macOS.dmg)** (läuft auf Apple Silicon und Intel, ab macOS 11)
 2. Die DMG-Datei öffnen und **Kinder Kalender** auf **Programme** ziehen.
 3. Beim ersten Start **Rechtsklick auf die App → „Öffnen“**.
    Unter neueren macOS-Versionen ggf. *Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*.
@@ -56,6 +56,7 @@ Gesetzliche Feiertage werden je Bundesland automatisch berechnet.
 ### 🎯 Tage gezielt festlegen – auch viele auf einmal
 Klick auf einen Tag zeigt, *warum* die Kinder dort sind, und lässt ihn ändern – inklusive **eigener Übergabezeit** für genau diesen Tag.
 Mehrere Tage: **mit der Maus ziehen**, **⌘/Strg-Klick** für einzelne Tage, **Shift-Klick** für einen Zeitraum.
+Seltene Ausnahme? **Ganzer Tag ohne Übernachtung**: tagsüber beim anderen Elternteil, die Nacht bleibt wie geplant – mit eigener Uhrzeit, eigenem Kalendereintrag und ohne Einfluss auf die Prozente.
 
 <table>
 <tr>
@@ -69,6 +70,9 @@ Dienstreisen, Schichten, Urlaub: Ist ein Elternteil verhindert, sind die Kinder 
 Kinder-Geburtstage abwechselnd oder fest, Eltern-Geburtstage, Mutter- und Vatertag.
 
 <img src="docs/screenshots/geburtstage.png" alt="Geburtstage und Familie" width="100%">
+
+### 🗓 Januar des Folgejahres mitplanen
+Ein Schalter neben der Jahreszahl zeigt den Januar des nächsten Jahres gleich mit – in der Übersicht, im PDF und im Kalender-Export. Die Prozente beziehen sich weiterhin auf das gewählte Jahr.
 
 ### 📊 Aufteilung in Prozent
 Gesamtjahr, Schulzeit, Ferien und Wochenenden – plus Anzahl der Übergaben und Konflikte. Am Ende zählt das Verhältnis.

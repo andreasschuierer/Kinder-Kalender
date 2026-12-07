@@ -615,6 +615,9 @@ impl KinderApp {
                         }
                     });
                 });
+                ui.add_space(4.0);
+                ui.checkbox(&mut self.plan.include_next_january, format!("+ Januar {}", self.year + 1))
+                    .on_hover_text("Januar des Folgejahres zur Vorausplanung anzeigen – auch im PDF und Kalender-Export");
             });
         });
     }
@@ -639,7 +642,11 @@ impl KinderApp {
                 });
             });
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            self.year_grid(ui, days);
+            let vis_h = ui.available_height();
+            let src = egui::containers::scroll_area::ScrollSource { scroll_bar: true, mouse_wheel: true, ..egui::containers::scroll_area::ScrollSource::NONE };
+            egui::ScrollArea::vertical().id_salt("grid_scroll").scroll_source(src).auto_shrink([false, false]).show(ui, |ui| {
+                self.year_grid(ui, days, vis_h);
+            });
         });
     }
 
@@ -703,6 +710,20 @@ impl KinderApp {
                     }
                 });
             });
+            if st.visits[0] + st.visits[1] > 0 {
+                let names = self.names();
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!(
+                            "☀ Tagsüber ohne Übernachtung: {} {} · {} {} (nicht in den Prozenten)",
+                            names[0], st.visits[0], names[1], st.visits[1]
+                        ))
+                        .size(12.5)
+                        .color(MUTED),
+                    )
+                    .wrap(),
+                );
+            }
         });
     }
 
@@ -804,6 +825,9 @@ impl KinderApp {
                 let what = if *k == AptKind::Busy { "verhindert" } else { "mit Kindern" };
                 ui.label(RichText::new(format!("📌 {t} – {} ({what})", self.plan.name(*p))).size(13.0));
             }
+            if let Some(v) = di.visit {
+                ui.label(RichText::new(format!("☀ Tagsüber bei {} ({}), ohne Übernachtung", self.plan.name(v.who), v.time_text())).size(13.0));
+            }
             if let Some(c) = &di.conflict {
                 ui.label(RichText::new(format!("⚠ {c}")).size(13.0).color(RED));
             }
@@ -815,6 +839,51 @@ impl KinderApp {
                 if parent_pick(ui, &names, &colors, &mut cur) {
                     self.plan.overrides.insert(date, cur);
                 }
+                // Ganzer Tag beim anderen Elternteil, ohne Übernachtung
+                ui.add_space(6.0);
+                ui.label(RichText::new("Ganzer Tag ohne Übernachtung").font(bold(13.0)).color(MUTED));
+                let night = di.who;
+                match self.plan.day_visits.get(&date).copied().filter(|v| v.who != night) {
+                    Some(mut v) => {
+                        let mut remove = false;
+                        Frame::new().fill(tint(colors[v.who.idx()], 0.85)).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("☀ Tagsüber bei {}, die Nacht bleibt bei {}", names[v.who.idx()], names[night.idx()])).size(13.0),
+                                )
+                                .wrap(),
+                            );
+                            let mut changed = false;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("von").size(13.0));
+                                changed |= time_edit(ui, &mut v.from.0, &mut v.from.1);
+                                ui.label(RichText::new("bis").size(13.0));
+                                changed |= time_edit(ui, &mut v.to.0, &mut v.to.1);
+                                ui.label(RichText::new("Uhr").size(13.0));
+                            });
+                            if changed {
+                                self.plan.day_visits.insert(date, v);
+                            }
+                            if ui.small_button("✖ Tagesbesuch entfernen").clicked() {
+                                remove = true;
+                            }
+                        });
+                        if remove {
+                            self.plan.day_visits.remove(&date);
+                        }
+                    }
+                    None => {
+                        let other = night.other();
+                        if pill(ui, &format!("☀ Tagsüber bei {}", names[other.idx()]), colors[other.idx()], false)
+                            .on_hover_text("Die Kinder verbringen den Tag beim anderen Elternteil und schlafen wie geplant – zählt nicht als Übernachtung.")
+                            .clicked()
+                        {
+                            self.plan.day_visits.insert(date, model::DayVisit { who: other, from: (9, 0), to: (18, 0) });
+                        }
+                    }
+                }
+                ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     if self.plan.overrides.contains_key(&date) {
                         if ui.button("↺ Zurück zum Plan").clicked() {
@@ -944,13 +1013,19 @@ impl KinderApp {
         }
     }
 
-    fn year_grid(&mut self, ui: &mut Ui, days: &[DayInfo]) {
+    fn year_grid(&mut self, ui: &mut Ui, days: &[DayInfo], vis_h: f32) {
         let colors = self.colors();
         let avail = ui.available_rect_before_wrap();
-        let (cols, rows) = (4usize, 3usize);
+        // 12 Monate des Jahres, auf Wunsch plus Januar des Folgejahres (in einer vierten Reihe, scrollbar)
+        let mut months: Vec<(i32, usize)> = (0..12).map(|m| (self.year, m)).collect();
+        if self.plan.include_next_january {
+            months.push((self.year + 1, 0));
+        }
+        let cols = 4usize;
+        let rows = months.len().div_ceil(cols);
         let gap = 14.0;
         let mw = (avail.width() - gap * (cols as f32 - 1.0)) / cols as f32;
-        let mh = ((avail.height() - gap * (rows as f32 - 1.0)) / rows as f32).max(200.0);
+        let mh = ((vis_h - gap * 2.0) / 3.0).max(200.0);
         let total = Rect::from_min_size(avail.min, Vec2::new(avail.width(), mh * rows as f32 + gap * (rows as f32 - 1.0)));
         let resp = ui.allocate_rect(total, Sense::click_and_drag());
         let pointer = resp.hover_pos().or_else(|| if resp.dragged() { ui.input(|i| i.pointer.interact_pos()) } else { None });
@@ -958,16 +1033,31 @@ impl KinderApp {
         let painter = ui.painter_at(total.expand(4.0));
         let today = chrono::Local::now().date_naive();
         let mut hovered = None;
-        for m in 0..12usize {
-            let x = avail.left() + (m % cols) as f32 * (mw + gap);
-            let y = avail.top() + (m / cols) as f32 * (mh + gap);
+        if months.len() > 12 {
+            // Hinweis neben dem Januar des Folgejahres
+            let y = avail.top() + 3.0 * (mh + gap);
+            let x = avail.left() + mw + gap;
+            painter.text(Pos2::new(x + 8.0, y + 22.0), Align2::LEFT_CENTER, format!("Vorausplanung: Januar {}", self.year + 1), bold(14.0), MUTED);
+            painter.text(
+                Pos2::new(x + 8.0, y + 44.0),
+                Align2::LEFT_CENTER,
+                "Zählt nicht zu den Prozenten dieses Jahres – im PDF und Kalender-Export ist er dabei.",
+                FontId::proportional(12.5),
+                MUTED,
+            );
+        }
+        for (slot, &(my, m)) in months.iter().enumerate() {
+            let x = avail.left() + (slot % cols) as f32 * (mw + gap);
+            let y = avail.top() + (slot / cols) as f32 * (mh + gap);
             let mr = Rect::from_min_size(Pos2::new(x, y), Vec2::new(mw, mh));
             painter.add(egui::Shape::Rect(egui::epaint::RectShape::filled(mr.translate(Vec2::new(0.0, 3.0)), 16, Color32::from_black_alpha(6))));
             painter.rect_filled(mr, CornerRadius::same(16), CARD);
             painter.rect_stroke(mr, CornerRadius::same(16), Stroke::new(1.0, Color32::from_rgb(234, 236, 244)), StrokeKind::Inside);
-            let title_r = painter.text(Pos2::new(x + 16.0, y + 22.0), Align2::LEFT_CENTER, export::month_name(m), bold(15.5), INK);
+            let title = if my == self.year { export::month_name(m).to_string() } else { format!("{} {}", export::month_name(m), my) };
+            let title_r = painter.text(Pos2::new(x + 16.0, y + 22.0), Align2::LEFT_CENTER, title, bold(15.5), INK);
+            let in_month = |d: &&DayInfo| d.date.year() == my && d.date.month0() as usize == m;
             let mut cnt = [0u32; 2];
-            for di in days.iter().filter(|d| d.date.month0() as usize == m) {
+            for di in days.iter().filter(in_month) {
                 cnt[di.who.idx()] += 1;
             }
             // Mini-Anteil
@@ -990,9 +1080,9 @@ impl KinderApp {
                 painter.text(Pos2::new(gx + cw * (i as f32 + 0.5), top + 6.0), Align2::CENTER_CENTER, *wd, FontId::proportional(11.0), MUTED);
             }
             let ch = ((mh - 58.0) / 6.0).min(cw);
-            let first = model::d(self.year, m as u32 + 1, 1);
+            let first = model::d(my, m as u32 + 1, 1);
             let off = first.weekday().num_days_from_monday() as usize;
-            for di in days.iter().filter(|d| d.date.month0() as usize == m) {
+            for di in days.iter().filter(in_month) {
                 let k = off + di.date.day0() as usize;
                 let cell = Rect::from_min_size(Pos2::new(gx + cw * (k % 7) as f32, top + 14.0 + ch * (k / 7) as f32), Vec2::new(cw, ch)).shrink(1.5);
                 let base = colors[di.who.idx()];
@@ -1036,6 +1126,12 @@ impl KinderApp {
                 }
                 if matches!(di.reason, model::Reason::Manual) {
                     painter.circle_filled(Pos2::new(cell.left() + 5.0, cell.bottom() - 5.0), 2.5, Color32::WHITE);
+                }
+                if let Some(v) = di.visit {
+                    // Tagesbesuch: kleines Band oben in der Farbe des anderen Elternteils
+                    let band = Rect::from_center_size(Pos2::new(cell.center().x, cell.top() + 4.0), Vec2::new(cell.width() * 0.5, 5.0));
+                    painter.rect_filled(band, CornerRadius::same(3), Color32::WHITE);
+                    painter.rect_filled(band.shrink(1.2), CornerRadius::same(2), colors[v.who.idx()]);
                 }
                 if di.handover_from.is_some() && self.plan.handover_times.contains_key(&di.date) {
                     // kleine Uhr: eigene Übergabezeit
@@ -1662,7 +1758,7 @@ impl KinderApp {
 
     // ------------------------------------------------------------ Export
 
-    fn export_page(&mut self, ui: &mut Ui, days: &[DayInfo]) {
+    fn export_page(&mut self, ui: &mut Ui, days: &[DayInfo], all: &[DayInfo]) {
         let names = self.names();
         let colors = self.colors();
         let year = self.year;
@@ -1722,9 +1818,10 @@ impl KinderApp {
                         ui.end_row();
                     });
                     ui.add_space(6.0);
-                    let blocks = model::blocks(days);
+                    let blocks = model::blocks(all);
                     let shown: Vec<_> = blocks.iter().filter(|b| self.ical_only.is_none_or(|o| o == b.2)).collect();
-                    ui.label(RichText::new(format!("{} Termine im Jahr {year} – Vorschau:", shown.len())).size(13.0).color(MUTED));
+                    let range = if self.plan.include_next_january { format!("{year} + Januar {}", year + 1) } else { format!("im Jahr {year}") };
+                    ui.label(RichText::new(format!("{} Termine {range} – Vorschau:", shown.len())).size(13.0).color(MUTED));
                     for b in shown.iter().take(5) {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::new(6.0, 20.0), Sense::hover());
@@ -1742,13 +1839,13 @@ impl KinderApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if primary_button(ui, "In Apple Kalender öffnen").clicked() {
-                            let text = export::ical(&self.plan, days, self.ical_only);
+                            let text = export::ical(&self.plan, all, self.ical_only);
                             let f = std::env::temp_dir().join(format!("Kinder-Kalender-{year}.ics"));
                             self.write_file(f.clone(), text.as_bytes(), "Kalenderdatei an Apple Kalender übergeben");
                             open_file(&f);
                         }
                         if ui.button(".ics speichern …").clicked() {
-                            let text = export::ical(&self.plan, days, self.ical_only);
+                            let text = export::ical(&self.plan, all, self.ical_only);
                             let dlg = rfd::FileDialog::new().set_file_name(format!("Kinder-Kalender-{year}.ics")).add_filter("Kalender", &["ics"]);
                             self.start_dialog(ui.ctx(), DialogJob::SaveIcs(text), dlg, true);
                         }
@@ -2203,7 +2300,7 @@ fn legend(ui: &mut Ui, colors: &[Color32; 2], names: &[String; 2], handover: &st
     let ho = format!("Übergabetag – Wechsel um {handover} Uhr");
     let ka = format!("Kids bei {}", names[0]);
     let kb = format!("Kids bei {}", names[1]);
-    let items: [(&str, u8); 10] = [
+    let items: [(&str, u8); 11] = [
         (ka.as_str(), 0),
         (kb.as_str(), 1),
         (ho.as_str(), 6),
@@ -2213,6 +2310,7 @@ fn legend(ui: &mut Ui, colors: &[Color32; 2], names: &[String; 2], handover: &st
         ("Fester Termin", 4),
         ("Von Hand festgelegt", 8),
         ("Eigene Übergabezeit", 9),
+        ("Tagsüber beim anderen (ohne Nacht)", 10),
         ("Konflikt", 5),
     ];
     for (t, k) in items {
@@ -2247,6 +2345,12 @@ fn legend(ui: &mut Ui, colors: &[Color32; 2], names: &[String; 2], handover: &st
                 8 => {
                     p.rect_filled(cell, CornerRadius::same(5), Color32::from_rgb(200, 202, 214));
                     p.circle_filled(Pos2::new(cell.left() + 4.5, cell.bottom() - 4.5), 2.3, Color32::WHITE);
+                }
+                10 => {
+                    p.rect_filled(cell, CornerRadius::same(5), colors[0]);
+                    let band = Rect::from_center_size(Pos2::new(cell.center().x, cell.top() + 4.0), Vec2::new(cell.width() * 0.55, 5.0));
+                    p.rect_filled(band, CornerRadius::same(3), Color32::WHITE);
+                    p.rect_filled(band.shrink(1.2), CornerRadius::same(2), colors[1]);
                 }
                 9 => {
                     p.rect_filled(cell, CornerRadius::same(5), Color32::from_rgb(200, 202, 214));
@@ -2311,8 +2415,10 @@ impl eframe::App for KinderApp {
         self.handle_screenshot(&ctx);
         self.poll_dialog();
         let from = model::d(self.year, 1, 1);
-        let to = model::d(self.year, 12, 31);
-        let days = self.plan.compute(from, to);
+        let to = if self.plan.include_next_january { model::d(self.year + 1, 1, 31) } else { model::d(self.year, 12, 31) };
+        // `all` enthält ggf. den Januar des Folgejahres, `days` nur das Jahr (für Prozente und Auswertungen)
+        let all = self.plan.compute(from, to);
+        let days: Vec<DayInfo> = all.iter().filter(|d| d.date.year() == self.year).cloned().collect();
         let st = model::stats(&days);
 
         egui::Panel::left("nav")
@@ -2330,7 +2436,7 @@ impl eframe::App for KinderApp {
                 self.header(ui);
                 ui.add_space(16.0);
                 match self.page {
-                    Page::Overview => self.overview(ui, &days, &st),
+                    Page::Overview => self.overview(ui, &all, &st),
                     Page::Pattern => {
                         egui::ScrollArea::vertical().id_salt("pat").show(ui, |ui| {
                             ui.columns(2, |cols| {
@@ -2349,7 +2455,7 @@ impl eframe::App for KinderApp {
                         egui::ScrollArea::vertical().id_salt("fam").show(ui, |ui| self.familie_page(ui));
                     }
                     Page::Export => {
-                        egui::ScrollArea::vertical().id_salt("exp").show(ui, |ui| self.export_page(ui, &days));
+                        egui::ScrollArea::vertical().id_salt("exp").show(ui, |ui| self.export_page(ui, &days, &all));
                     }
                     Page::Share => {
                         egui::ScrollArea::vertical().id_salt("share").show(ui, |ui| self.share_page(ui));
