@@ -12,6 +12,7 @@ in einem Jahreskalender – mit prozentualer Aufteilung, PDF-Überblick und Expo
 [![Download für macOS](https://img.shields.io/badge/Download-macOS%20(.dmg)-6258e6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest/download/Kinder-Kalender-macOS.dmg)
 
 [![Neueste Version](https://img.shields.io/github/v/release/andreasschuierer/Kinder-Kalender?label=Version&color=ec688a)](https://github.com/andreasschuierer/Kinder-Kalender/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/andreasschuierer/Kinder-Kalender/total?label=Downloads&color=6258e6)](https://github.com/andreasschuierer/Kinder-Kalender/releases)
 ![Plattform](https://img.shields.io/badge/macOS-11%2B%20%C2%B7%20Apple%20Silicon%20%26%20Intel-4e7cf6)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-22b174)](LICENSE)
 ![Gebaut mit Rust](https://img.shields.io/badge/gebaut%20mit-Rust%20%2B%20egui-1c1e2e)
